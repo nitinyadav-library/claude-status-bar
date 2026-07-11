@@ -85,7 +85,7 @@ No — the bar simply stays hidden until Claude is open.
 I actively maintain this app and build the improvements myself, so it stays consistent and reliable for everyone.
 
 **Found a bug? Want a feature? Need it to do something different?**
-👉 [Open an issue](../../issues) on this repo, or email me: **nitin03yadav@gmail.com**
+👉 [Open an issue](../../issues) on this repo.
 
 Your feedback directly shapes what gets built next. I'd genuinely love to hear how you're using it and what would make it more useful.
 
