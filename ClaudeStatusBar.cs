@@ -56,18 +56,18 @@ namespace ClaudeStatusBar
             return new Theme
             {
                 IsDark     = true,
-                Bg         = Color.FromArgb(255, 10, 10, 14),
-                BgGrad     = Color.FromArgb(255,  5,  5,  9),
-                Border     = Color.FromArgb(28, 255, 255, 255),
-                PlanColor  = Color.FromArgb(255, 229, 142,  72),
-                PlanDot    = Color.FromArgb(255, 229, 142,  72),
-                TextBright = Color.FromArgb(245, 255, 255, 255),
-                TextMid    = Color.FromArgb(160, 255, 255, 255),
-                TextDim    = Color.FromArgb(70,  255, 255, 255),
-                Green  = Color.FromArgb(255, 74, 222, 128),
-                Amber  = Color.FromArgb(255, 251, 191, 36),
-                Orange = Color.FromArgb(255, 249, 115, 22),
-                Red    = Color.FromArgb(255, 239, 68, 68),
+                Bg         = Color.FromArgb(255, 34, 37, 46),   // lighter slate charcoal
+                BgGrad     = Color.FromArgb(255, 26, 29, 37),   // subtle depth
+                Border     = Color.FromArgb(70, 255, 255, 255), // brighter top edge
+                PlanColor  = Color.FromArgb(255, 255, 168, 92), // brighter amber
+                PlanDot    = Color.FromArgb(255, 255, 168, 92),
+                TextBright = Color.FromArgb(255, 255, 255, 255),// full-contrast white
+                TextMid    = Color.FromArgb(220, 235, 238, 245),// high-contrast mid
+                TextDim    = Color.FromArgb(150, 200, 205, 218),// readable dim (labels)
+                Green  = Color.FromArgb(255, 92, 240, 146),
+                Amber  = Color.FromArgb(255, 255, 205, 70),
+                Orange = Color.FromArgb(255, 255, 140, 60),
+                Red    = Color.FromArgb(255, 255, 95, 95),
             };
         }
 
@@ -428,7 +428,7 @@ namespace ClaudeStatusBar
             int bw = 100, bh = 6, by = cy - 3;
 
             // Track
-            using (var b = new SolidBrush(Color.FromArgb(t.IsDark ? 22 : 35, t.IsDark ? Color.White : Color.Black)))
+            using (var b = new SolidBrush(Color.FromArgb(t.IsDark ? 55 : 35, t.IsDark ? Color.White : Color.Black)))
             {
                 var rr = new Rectangle(x, by, bw, bh);
                 g.FillRectangle(b, rr);
@@ -498,7 +498,7 @@ namespace ClaudeStatusBar
 
         void Sep(Graphics g, int x, int H, Theme t)
         {
-            using (var p = new Pen(Color.FromArgb(t.IsDark ? 20 : 35, t.IsDark ? Color.White : Color.Black)))
+            using (var p = new Pen(Color.FromArgb(t.IsDark ? 40 : 35, t.IsDark ? Color.White : Color.Black)))
                 g.DrawLine(p, x, 6, x, H - 6);
         }
 
