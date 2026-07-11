@@ -158,12 +158,15 @@ namespace ClaudeStatusBar
             ShowInTaskbar   = false;
             TopMost         = true;
             DoubleBuffered  = true;
+            StartPosition   = FormStartPosition.Manual;   // don't let WinForms auto-place
             Height          = BAR_H;
 
             PositionBar();
-            Paint      += OnPaint;
-            MouseClick += OnMouseClick;
-            Shown      += (s, e) => PinTopmost();
+            Paint         += OnPaint;
+            MouseClick    += OnMouseClick;
+            HandleCreated += (s, e) => PositionBar();     // reposition once handle exists
+            Shown         += (s, e) => { PositionBar(); PinTopmost(); };
+            VisibleChanged += (s, e) => { if (Visible) { PositionBar(); PinTopmost(); } };
             SystemEvents.DisplaySettingsChanged += (s, e) => PositionBar();
         }
 
@@ -173,7 +176,12 @@ namespace ClaudeStatusBar
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Rectangle sc = Screen.PrimaryScreen.Bounds;
             int y = wa.Y + wa.Height - BAR_H;
-            Invoke(new Action(() => SetBounds(sc.X, y, sc.Width, BAR_H)));
+            Action place = () => SetBounds(sc.X, y, sc.Width, BAR_H);
+            // Only marshal via Invoke once the handle exists AND we're on another thread
+            if (IsHandleCreated && InvokeRequired)
+                Invoke(place);
+            else
+                place();
         }
 
         void PinTopmost()
@@ -246,11 +254,15 @@ namespace ClaudeStatusBar
             _timer.Start();
         }
 
+        static readonly int _selfPid = System.Diagnostics.Process.GetCurrentProcess().Id;
+
         bool IsClaudeProcess(System.Diagnostics.Process p)
         {
             try
             {
+                if (p.Id == _selfPid) return false;               // never count ourselves
                 string n = p.ProcessName.ToLower();
+                if (n.Contains("claudestatusbar")) return false;  // exclude this app
                 if (n == "claude") return true;
                 if (n.StartsWith("claude")) return true;
                 if (n == "electron")
