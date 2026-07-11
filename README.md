@@ -1,6 +1,6 @@
 # Claude Status Bar
 
-A lightweight always-on-top Windows overlay that shows your Claude Code token usage in real time — plan, context window, tokens used/remaining — across every app, every window, every session.
+A lightweight always-on-top Windows overlay that shows your Claude Code token usage in real time — plan, context window, tokens used/remaining — appearing only when Claude is open.
 
 ![Claude Status Bar preview](preview.png)
 
@@ -17,8 +17,10 @@ A lightweight always-on-top Windows overlay that shows your Claude Code token us
 - **Progress bar** — green → amber → orange → red as context fills
 - **Live token breakdown** — used / input / output / cache
 - **Remaining** — how much context is left this session
+- **Smart visibility** — sits just above your taskbar, and only appears while Claude is running
+- **Dark & Light modes** — right-click the tray icon to switch
 
-Updates every 10 seconds by reading your local Claude Code session transcripts. No network calls. No accounts. No API keys.
+Updates live by reading your local Claude Code session transcripts. No network calls. No accounts. No API keys.
 
 ---
 
@@ -33,8 +35,8 @@ Updates every 10 seconds by reading your local Claude Code session transcripts. 
 ## Install (60 seconds)
 
 1. Download **ClaudeStatusBar.exe** from [Releases](../../releases/latest)
-2. Double-click it — the bar appears immediately at the top of your screen
-3. To auto-start with Windows: right-click the system tray icon → **Add to Startup**
+2. Double-click it — the bar appears at the bottom of your screen when Claude is open
+3. To auto-start with Windows: add the exe to your Startup folder (`Win + R` → `shell:startup` → drop a shortcut in)
 
 That's it. No installer, no admin rights, no dependencies.
 
@@ -44,10 +46,10 @@ That's it. No installer, no admin rights, no dependencies.
 
 | Action | How |
 |---|---|
-| Toggle show/hide | **Pause** key, or double-click tray icon |
-| Reset token counts | Right-click bar or tray → **Reset Tokens** |
-| Move to bottom | Right-click tray → **Position → Bottom** *(coming soon)* |
-| Exit | Right-click tray → **Exit** |
+| Switch Dark / Light mode | Right-click tray icon → **Switch to Light/Dark Mode** |
+| Reset token counts | Right-click tray icon → **Reset Tokens** |
+| Show / hide | Double-click tray icon |
+| Exit | Right-click tray icon → **Exit** |
 
 ---
 
@@ -55,23 +57,7 @@ That's it. No installer, no admin rights, no dependencies.
 
 The app reads `~/.claude/projects/**/*.jsonl` — the session transcript files Claude Code writes locally on your machine. It parses the `usage` fields from each assistant message to get accurate token counts.
 
-**No data leaves your machine.** The exe contains zero personal information, no API keys, no account details. Each user's own Claude session data is read from their own local files.
-
----
-
-## Build from source
-
-If you'd prefer to compile it yourself (recommended for verification):
-
-```powershell
-# Windows — .NET Framework 4 csc.exe (built into Windows)
-$csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /target:winexe /optimize+ /out:ClaudeStatusBar.exe `
-    /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll `
-    ClaudeStatusBar.cs
-```
-
-Single source file. No NuGet packages. No external dependencies.
+**No data leaves your machine.** The exe contains zero personal information, no API keys, no account details. Each user's own Claude session data is read from their own local files. The full source is published here so you can verify exactly that before running it.
 
 ---
 
@@ -84,20 +70,35 @@ Yes — the plan name and context window are detected from your local Claude con
 No. It's a separate process that only reads files. Claude Code never knows it's there.
 
 **Does it work on Mac / Linux?**
-Not yet — it's a Windows WinForms app. Mac/Linux ports welcome via PRs.
+Not yet — it's a Windows app. A Mac/Linux version may come later.
 
 **Will it break if Claude Code is not running?**
-It just shows 0 tokens until a session starts. No errors.
+No — the bar simply stays hidden until Claude is open.
 
 **Where are the transcript files it reads?**
 `C:\Users\<you>\.claude\projects\**\*.jsonl` — local files only.
 
 ---
 
-## License
+## Requests, bugs & new features
 
-MIT — free to use, modify, share, build on.
+I actively maintain this app and build the improvements myself, so it stays consistent and reliable for everyone.
+
+**Found a bug? Want a feature? Need it to do something different?**
+👉 [Open an issue](../../issues) on this repo, or email me: **nitin03yadav@gmail.com**
+
+Your feedback directly shapes what gets built next. I'd genuinely love to hear how you're using it and what would make it more useful.
 
 ---
 
-*Built with Claude Code. Reads Claude Code. Shows Claude Code.*
+## License
+
+**Proprietary — free to use, not to modify.** See [LICENSE](LICENSE).
+
+You are free to download and run the app for personal or commercial use, at no cost. The source is published for transparency and security review only — it may not be modified, reused, or redistributed. If you need a change, please reach out (see above) and I'll build it.
+
+© 2026 Nitin Yadav. All rights reserved.
+
+---
+
+*Built to read Claude Code. Shows Claude Code. Made for people who live in Claude Code.*
