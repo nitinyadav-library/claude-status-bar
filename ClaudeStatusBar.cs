@@ -1,16 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
-using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
-
-[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.0")]
 
 namespace ClaudeStatusBar
 {
@@ -25,75 +21,136 @@ namespace ClaudeStatusBar
         }
     }
 
-    // ── Win32 helpers ────────────────────────────────────────────────────────
+    // ── Win32 ────────────────────────────────────────────────────────────────
     static class Win32
     {
-        public const int GWL_EXSTYLE   = -20;
-        public const int WS_EX_TOOLWINDOW = 0x00000080;
-        public const int WS_EX_TOPMOST    = 0x00000008;
-        public const int WS_EX_NOACTIVATE = 0x08000000;
-        public const int SWP_NOMOVE       = 0x0002;
-        public const int SWP_NOSIZE       = 0x0001;
-        public const int SWP_NOACTIVATE   = 0x0010;
-        public const int HWND_TOPMOST     = -1;
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
+        [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int idx, int val);
+        [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int idx);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int sz);
 
-        [DllImport("user32.dll")] public static extern int  GetWindowLong(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll")] public static extern int  SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-        [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
-        [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+        public const int GWL_EXSTYLE    = -20;
+        public const int WS_EX_TOOLWINDOW  = 0x80;
+        public const int WS_EX_NOACTIVATE  = 0x08000000;
+        public const int WS_EX_TOPMOST     = 0x8;
+        public const uint SWP_NOMOVE       = 0x2;
+        public const uint SWP_NOSIZE       = 0x1;
+        public const uint SWP_NOACTIVATE   = 0x10;
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
     }
 
-    // ── Token state ──────────────────────────────────────────────────────────
+    // ── Theme ─────────────────────────────────────────────────────────────────
+    struct Theme
+    {
+        public Color Bg, BgGrad, Border, PlanColor, PlanDot;
+        public Color TextBright, TextDim, TextMid;
+        public Color Green, Amber, Orange, Red;
+        public bool IsDark;
+
+        public static Theme Dark()
+        {
+            return new Theme
+            {
+                IsDark     = true,
+                Bg         = Color.FromArgb(255, 10, 10, 14),
+                BgGrad     = Color.FromArgb(255,  5,  5,  9),
+                Border     = Color.FromArgb(28, 255, 255, 255),
+                PlanColor  = Color.FromArgb(255, 229, 142,  72),
+                PlanDot    = Color.FromArgb(255, 229, 142,  72),
+                TextBright = Color.FromArgb(245, 255, 255, 255),
+                TextMid    = Color.FromArgb(160, 255, 255, 255),
+                TextDim    = Color.FromArgb(70,  255, 255, 255),
+                Green  = Color.FromArgb(255, 74, 222, 128),
+                Amber  = Color.FromArgb(255, 251, 191, 36),
+                Orange = Color.FromArgb(255, 249, 115, 22),
+                Red    = Color.FromArgb(255, 239, 68, 68),
+            };
+        }
+
+        public static Theme Light()
+        {
+            return new Theme
+            {
+                IsDark     = false,
+                Bg         = Color.FromArgb(255, 248, 248, 250),
+                BgGrad     = Color.FromArgb(255, 240, 240, 245),
+                Border     = Color.FromArgb(40, 0, 0, 0),
+                PlanColor  = Color.FromArgb(255, 180, 90, 10),
+                PlanDot    = Color.FromArgb(255, 200, 100, 20),
+                TextBright = Color.FromArgb(240, 10, 10, 20),
+                TextMid    = Color.FromArgb(140, 10, 10, 20),
+                TextDim    = Color.FromArgb(80,  10, 10, 20),
+                Green  = Color.FromArgb(255, 22, 160, 70),
+                Amber  = Color.FromArgb(255, 200, 130, 0),
+                Orange = Color.FromArgb(255, 210, 80, 0),
+                Red    = Color.FromArgb(255, 200, 40, 40),
+            };
+        }
+    }
+
+    // ── Token state ───────────────────────────────────────────────────────────
     class TokenState
     {
-        public long InputTokens;
-        public long OutputTokens;
-        public long CacheRead;
-        public long CacheCreated;
-        public string SessionId = "";
-        public string LastFile  = "";
+        public long Input, Output, CacheRead, CacheCreated;
+        public string LastFile = "";
         public DateTime LastCheck = DateTime.MinValue;
     }
 
-    // ── Main form ────────────────────────────────────────────────────────────
+    // ── Main form ─────────────────────────────────────────────────────────────
     class StatusBarForm : Form
     {
-        const int BAR_HEIGHT   = 38;
-        const int WM_HOTKEY    = 0x0312;
-        const int HOTKEY_HIDE  = 1;
+        const int BAR_H = 36;
+        const int CTX   = 200000;
 
-        // Detected at runtime from ~/.claude/settings.json or transcript
-        int    _contextWindow = 200000;
-        string _plan          = "Claude";
+        TokenState _tok   = new TokenState();
+        Theme      _theme = Theme.Dark();
+        bool       _darkMode   = true;
+        bool       _manualShow = false; // user manually toggled
+        string     _plan       = "Claude";
+        int        _ctx        = CTX;
 
-        TokenState _state = new TokenState();
         System.Windows.Forms.Timer _timer;
         NotifyIcon _tray;
-        bool _visible = true;
+        ToolStripMenuItem _themeItem;
 
-        // Colors
-        static readonly Color BG1       = Color.FromArgb(255, 10, 10, 14);
-        static readonly Color BG2       = Color.FromArgb(255,  6,  6, 10);
-        static readonly Color Border    = Color.FromArgb(20, 255, 255, 255);
-        static readonly Color DimText   = Color.FromArgb(70, 255, 255, 255);
-        static readonly Color BrightTxt = Color.FromArgb(220, 255, 255, 255);
-        static readonly Color Accent    = Color.FromArgb(255, 224, 138, 60);
-        static readonly Color Green     = Color.FromArgb(255,  74, 222, 128);
-        static readonly Color Amber     = Color.FromArgb(255, 251, 191,  36);
-        static readonly Color Orange    = Color.FromArgb(255, 249, 115,  22);
-        static readonly Color Red       = Color.FromArgb(255, 239,  68,  68);
+        // Font cache
+        Font _fBold, _fReg, _fSm;
 
         public StatusBarForm()
         {
+            BuildFonts();
             SetupForm();
             SetupTray();
             DetectPlan();
+            LoadThemePref();
+
+            Visible = false;
             SetupTimer();
-            RefreshData();
-            Win32.RegisterHotKey(Handle, HOTKEY_HIDE, 0, (uint)Keys.Pause); // Pause key toggles
+            PollClaude();
+            RefreshTokens();
         }
 
+        // ── Fonts ─────────────────────────────────────────────────────────────
+        void BuildFonts()
+        {
+            string[] mono = { "Cascadia Code", "JetBrains Mono", "Consolas", "Courier New" };
+            string chosen = mono.FirstOrDefault(f => FontExists(f)) ?? "Consolas";
+            _fBold = new Font(chosen, 8.5f, FontStyle.Bold);
+            _fReg  = new Font(chosen, 8f,   FontStyle.Regular);
+            _fSm   = new Font(chosen, 7f,   FontStyle.Regular);
+        }
+
+        bool FontExists(string name)
+        {
+            var fc = new InstalledFontCollection();
+            return fc.Families.Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // ── Form setup ────────────────────────────────────────────────────────
         void SetupForm()
         {
             Text            = "Claude Status";
@@ -101,150 +158,181 @@ namespace ClaudeStatusBar
             ShowInTaskbar   = false;
             TopMost         = true;
             DoubleBuffered  = true;
-            BackColor       = BG1;
-            Height          = BAR_HEIGHT;
-            PositionBar();
+            Height          = BAR_H;
 
-            Paint       += OnPaint;
-            MouseClick  += OnClick;
-            Shown       += (s,e) => StayTopmost();
-            SystemEvents.DisplaySettingsChanged += (s,e) => PositionBar();
+            PositionBar();
+            Paint      += OnPaint;
+            MouseClick += OnMouseClick;
+            Shown      += (s, e) => PinTopmost();
+            SystemEvents.DisplaySettingsChanged += (s, e) => PositionBar();
         }
 
         void PositionBar()
         {
-            Rectangle screen = Screen.PrimaryScreen.WorkingArea;
-            SetBounds(screen.Left, screen.Top + screen.Height - BAR_HEIGHT, screen.Width, BAR_HEIGHT);
+            // Bottom of WorkingArea = just above taskbar
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            Rectangle sc = Screen.PrimaryScreen.Bounds;
+            int y = wa.Y + wa.Height - BAR_H;
+            Invoke(new Action(() => SetBounds(sc.X, y, sc.Width, BAR_H)));
         }
 
-        void StayTopmost()
+        void PinTopmost()
         {
-            Win32.SetWindowPos(Handle, new IntPtr(Win32.HWND_TOPMOST), 0, 0, 0, 0,
+            Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0,
                 Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
             int ex = Win32.GetWindowLong(Handle, Win32.GWL_EXSTYLE);
             Win32.SetWindowLong(Handle, Win32.GWL_EXSTYLE,
                 ex | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE);
         }
 
+        // ── Tray ──────────────────────────────────────────────────────────────
         void SetupTray()
         {
-            _tray = new NotifyIcon
-            {
-                Text    = "Claude Status Bar",
-                Visible = true,
-                Icon    = SystemIcons.Application,
-            };
-            var menu = new ContextMenu(new[]
-            {
-                new MenuItem("Toggle Visible", (s,e) => ToggleVisible()),
-                new MenuItem("Reset Tokens",   (s,e) => { ResetState(); Invalidate(); }),
-                new MenuItem("-"),
-                new MenuItem("Exit",           (s,e) => { _tray.Visible=false; Application.Exit(); }),
-            });
-            _tray.ContextMenu    = menu;
-            _tray.DoubleClick   += (s,e) => ToggleVisible();
+            _tray = new NotifyIcon { Text = "Claude Status Bar", Visible = true, Icon = SystemIcons.Application };
+            _themeItem = new ToolStripMenuItem("Switch to Light Mode", null, OnToggleTheme);
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Reset Tokens",        null, (s,e) => { ResetTokens(); Invalidate(); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(_themeItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Exit", null, (s,e) => { _tray.Visible = false; Application.Exit(); });
+
+            _tray.ContextMenuStrip = menu;
+            _tray.DoubleClick += (s,e) => { _manualShow = !Visible; Visible = !Visible; };
         }
 
+        void OnToggleTheme(object s, EventArgs e)
+        {
+            _darkMode = !_darkMode;
+            _theme    = _darkMode ? Theme.Dark() : Theme.Light();
+            _themeItem.Text = _darkMode ? "Switch to Light Mode" : "Switch to Dark Mode";
+            SaveThemePref();
+            BackColor = _theme.Bg;
+            Invalidate();
+        }
+
+        void LoadThemePref()
+        {
+            try
+            {
+                var key = Registry.CurrentUser.OpenSubKey("Software\\ClaudeStatusBar");
+                if (key != null)
+                {
+                    _darkMode = (int)key.GetValue("DarkMode", 1) == 1;
+                    _theme    = _darkMode ? Theme.Dark() : Theme.Light();
+                    _themeItem.Text = _darkMode ? "Switch to Light Mode" : "Switch to Dark Mode";
+                }
+            }
+            catch { }
+            BackColor = _theme.Bg;
+        }
+
+        void SaveThemePref()
+        {
+            try
+            {
+                var key = Registry.CurrentUser.CreateSubKey("Software\\ClaudeStatusBar");
+                key.SetValue("DarkMode", _darkMode ? 1 : 0);
+            }
+            catch { }
+        }
+
+        // ── Claude detection ──────────────────────────────────────────────────
         void SetupTimer()
         {
-            _timer = new System.Windows.Forms.Timer { Interval = 10000 };
-            _timer.Tick += (s,e) => { RefreshData(); StayTopmost(); };
+            _timer = new System.Windows.Forms.Timer { Interval = 2500 };
+            _timer.Tick += (s,e) => { PollClaude(); RefreshTokens(); };
             _timer.Start();
         }
 
-        void ToggleVisible()
-        {
-            _visible = !_visible;
-            Visible  = _visible;
-        }
-
-        void ResetState()
-        {
-            _state.InputTokens = _state.OutputTokens = _state.CacheRead = _state.CacheCreated = 0;
-        }
-
-        // ── Plan detection ───────────────────────────────────────────────────
-        void DetectPlan()
+        bool IsClaudeProcess(System.Diagnostics.Process p)
         {
             try
             {
-                string settingsPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                    ".claude", "settings.json");
-
-                if (!File.Exists(settingsPath)) return;
-
-                string json = File.ReadAllText(settingsPath);
-
-                // Detect model tier from settings or known markers
-                if (json.Contains("claude-opus") || json.Contains("opus"))
-                { _plan = "Claude Max"; _contextWindow = 200000; }
-                else if (json.Contains("max"))
-                { _plan = "Claude Max"; _contextWindow = 200000; }
-                else if (json.Contains("pro"))
-                { _plan = "Claude Pro"; _contextWindow = 200000; }
-                else
-                { _plan = "Claude"; _contextWindow = 200000; }
-
-                // Also check ~/.claude/auth.json or known profile files
-                string[] profilePaths = {
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", ".credentials.json"),
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "auth.json"),
-                };
-                foreach (string p in profilePaths)
+                string n = p.ProcessName.ToLower();
+                if (n == "claude") return true;
+                if (n.StartsWith("claude")) return true;
+                if (n == "electron")
                 {
-                    if (!File.Exists(p)) continue;
-                    string auth = File.ReadAllText(p);
-                    if (auth.Contains("claude_max") || auth.Contains("max_")) { _plan = "Claude Max"; break; }
-                    if (auth.Contains("claude_pro") || auth.Contains("pro_")) { _plan = "Claude Pro"; break; }
+                    var sb = new System.Text.StringBuilder(512);
+                    Win32.GetWindowText(p.MainWindowHandle, sb, 512);
+                    return sb.ToString().ToLower().Contains("claude");
                 }
             }
             catch { }
+            return false;
         }
 
-        // ── Token data reader ────────────────────────────────────────────────
-        void RefreshData()
+        void PollClaude()
+        {
+            if (_manualShow) return;
+
+            // Check if Claude window is the FOREGROUND (active) window
+            IntPtr fg = Win32.GetForegroundWindow();
+            bool claudeActive = false;
+
+            if (fg != IntPtr.Zero)
+            {
+                uint pid;
+                Win32.GetWindowThreadProcessId(fg, out pid);
+                try
+                {
+                    var proc = System.Diagnostics.Process.GetProcessById((int)pid);
+                    claudeActive = IsClaudeProcess(proc);
+                }
+                catch { }
+            }
+
+            // Also show if any Claude process is running (so bar stays when switching
+            // between Claude windows, not just the very top one)
+            if (!claudeActive)
+            {
+                claudeActive = System.Diagnostics.Process.GetProcesses().Any(IsClaudeProcess);
+            }
+
+            if (Visible != claudeActive)
+            {
+                Visible = claudeActive;
+                if (claudeActive) PinTopmost();
+            }
+        }
+
+        // ── Token reader ──────────────────────────────────────────────────────
+        void RefreshTokens()
         {
             try
             {
-                string projectsDir = Path.Combine(
+                string dir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                     ".claude", "projects");
+                if (!Directory.Exists(dir)) return;
 
-                if (!Directory.Exists(projectsDir)) return;
-
-                // Find most-recently-written jsonl
-                var files = Directory.GetFiles(projectsDir, "*.jsonl", SearchOption.AllDirectories);
+                var files = Directory.GetFiles(dir, "*.jsonl", SearchOption.AllDirectories);
                 if (files.Length == 0) return;
 
                 string latest = files.OrderByDescending(f => new FileInfo(f).LastWriteTime).First();
-                if (latest == _state.LastFile && (DateTime.Now - _state.LastCheck).TotalSeconds < 8) return;
+                if (latest == _tok.LastFile && (DateTime.Now - _tok.LastCheck).TotalSeconds < 6) return;
 
-                _state.LastFile  = latest;
-                _state.LastCheck = DateTime.Now;
+                _tok.LastFile  = latest;
+                _tok.LastCheck = DateTime.Now;
 
-                long inTok = 0, outTok = 0, cacheR = 0, cacheC = 0;
-
-                foreach (string line in SafeReadLines(latest))
+                long i = 0, o = 0, cr = 0, cc = 0;
+                foreach (string line in ReadLines(latest))
                 {
                     if (!line.Contains("\"assistant\"")) continue;
-                    inTok  = Math.Max(inTok,  ExtractLong(line, "input_tokens"));
-                    outTok = Math.Max(outTok, ExtractLong(line, "output_tokens"));
-                    cacheR = Math.Max(cacheR, ExtractLong(line, "cache_read_input_tokens"));
-                    cacheC = Math.Max(cacheC, ExtractLong(line, "cache_creation_input_tokens"));
+                    i  = Math.Max(i,  Pluck(line, "input_tokens"));
+                    o  = Math.Max(o,  Pluck(line, "output_tokens"));
+                    cr = Math.Max(cr, Pluck(line, "cache_read_input_tokens"));
+                    cc = Math.Max(cc, Pluck(line, "cache_creation_input_tokens"));
                 }
-
-                _state.InputTokens  = inTok;
-                _state.OutputTokens = outTok;
-                _state.CacheRead    = cacheR;
-                _state.CacheCreated = cacheC;
-
-                Invalidate();
+                _tok.Input = i; _tok.Output = o; _tok.CacheRead = cr; _tok.CacheCreated = cc;
+                if (IsHandleCreated) BeginInvoke(new Action(Invalidate));
             }
             catch { }
         }
 
-        string[] SafeReadLines(string path)
+        string[] ReadLines(string path)
         {
             try
             {
@@ -255,165 +343,169 @@ namespace ClaudeStatusBar
             catch { return new string[0]; }
         }
 
-        static readonly Regex _numRx = new Regex(@"""(\w+)""\s*:\s*(\d+)");
-        long ExtractLong(string json, string key)
+        long Pluck(string json, string key)
         {
-            // Simple key:value extraction without full JSON parse
-            int idx = json.IndexOf("\"" + key + "\"");
-            if (idx < 0) return 0;
-            int colon = json.IndexOf(':', idx + key.Length + 2);
-            if (colon < 0) return 0;
-            int start = colon + 1;
-            while (start < json.Length && json[start] == ' ') start++;
-            int end = start;
-            while (end < json.Length && char.IsDigit(json[end])) end++;
-            if (end == start) return 0;
-            long v; long.TryParse(json.Substring(start, end - start), out v);
-            return v;
+            int i = json.IndexOf("\"" + key + "\""); if (i < 0) return 0;
+            int c = json.IndexOf(':', i + key.Length + 2); if (c < 0) return 0;
+            int s = c + 1; while (s < json.Length && json[s] == ' ') s++;
+            int e = s; while (e < json.Length && char.IsDigit(json[e])) e++;
+            if (e == s) return 0;
+            long v; long.TryParse(json.Substring(s, e - s), out v); return v;
         }
 
-        // ── Paint ────────────────────────────────────────────────────────────
+        void ResetTokens() { _tok.Input = _tok.Output = _tok.CacheRead = _tok.CacheCreated = 0; }
+
+        // ── Plan detection ────────────────────────────────────────────────────
+        void DetectPlan()
+        {
+            try
+            {
+                string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json");
+                if (!File.Exists(p)) return;
+                string j = File.ReadAllText(p);
+                if (j.Contains("max") || j.Contains("opus")) { _plan = "Claude Max"; _ctx = 200000; }
+                else if (j.Contains("pro"))                   { _plan = "Claude Pro"; _ctx = 200000; }
+                else                                          { _plan = "Claude";     _ctx = 200000; }
+            }
+            catch { }
+        }
+
+        // ── Paint ─────────────────────────────────────────────────────────────
         void OnPaint(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.SmoothingMode     = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
             int W = Width, H = Height;
+            Theme t = _theme;
 
-            // Background gradient
-            using (var brush = new LinearGradientBrush(
-                new Point(0,0), new Point(0,H), BG1, BG2))
-                g.FillRectangle(brush, 0, 0, W, H);
+            // Background
+            using (var br = new LinearGradientBrush(new Rectangle(0,0,W,H), t.Bg, t.BgGrad, 90f))
+                g.FillRectangle(br, 0, 0, W, H);
 
-            // Top border line
-            using (var pen = new Pen(Color.FromArgb(18, 255, 255, 255)))
-                g.DrawLine(pen, 0, 0, W, 0);
+            // Top border
+            using (var p = new Pen(t.Border, 1))
+                g.DrawLine(p, 0, 0, W, 0);
 
-            // Compute metrics
-            long total   = _state.InputTokens + _state.OutputTokens + _state.CacheRead;
-            double pct   = Math.Min(100.0, (double)total / _contextWindow * 100.0);
-            long remain  = Math.Max(0, _contextWindow - total);
-            Color barCol = pct < 50 ? Green : pct < 75 ? Amber : pct < 90 ? Orange : Red;
+            // Metrics
+            long total  = _tok.Input + _tok.Output + _tok.CacheRead;
+            double pct  = Math.Min(100.0, (double)total / _ctx * 100.0);
+            long remain = Math.Max(0, _ctx - total);
 
-            // Fonts
-            var fMono   = new Font("Cascadia Code",  8f, FontStyle.Regular);
-            var fMonoBd = new Font("Cascadia Code",  8f, FontStyle.Bold);
-            var fSmall  = new Font("Cascadia Code",  7f, FontStyle.Regular);
-            if (!FontInstalled("Cascadia Code"))
-            {
-                fMono   = new Font("Consolas", 8f);
-                fMonoBd = new Font("Consolas", 8f, FontStyle.Bold);
-                fSmall  = new Font("Consolas", 7f);
-            }
+            Color barCol = pct < 50 ? t.Green : pct < 75 ? t.Amber : pct < 90 ? t.Orange : t.Red;
 
-            int x = 16, cy = H / 2;
+            int x  = 14;
+            int cy = H / 2;
 
-            // ── Plan badge ──
-            DrawDot(g, x + 3, cy, Accent);
-            x += 12;
-            DrawText(g, _plan, fMonoBd, Accent, x, cy);
-            x += MeasureW(g, _plan, fMonoBd) + 18;
+            // ── Plan badge ──────────────────────────────────────────────
+            // Dot with glow
+            using (var b = new SolidBrush(Color.FromArgb(35, t.PlanDot)))
+                g.FillEllipse(b, x - 1, cy - 5, 10, 10);
+            using (var b = new SolidBrush(t.PlanDot))
+                g.FillEllipse(b, x + 1, cy - 3, 6, 6);
+            x += 14;
+
+            DrawStr(g, _plan, _fBold, t.PlanColor, x, cy);
+            x += StrW(g, _plan, _fBold) + 16;
 
             // Separator
-            DrawSep(g, x, H); x += 18;
+            Sep(g, x, H, t); x += 16;
 
-            // ── Progress bar ──
-            int barW = 110, barH = 5;
-            int barY = cy - barH / 2;
+            // ── Progress bar ─────────────────────────────────────────────
+            int bw = 100, bh = 6, by = cy - 3;
+
             // Track
-            using (var b = new SolidBrush(Color.FromArgb(25, 255, 255, 255)))
-                g.FillRectangle(b, x, barY, barW, barH);
-            // Fill
-            int filled = (int)(pct / 100.0 * barW);
+            using (var b = new SolidBrush(Color.FromArgb(t.IsDark ? 22 : 35, t.IsDark ? Color.White : Color.Black)))
+            {
+                var rr = new Rectangle(x, by, bw, bh);
+                g.FillRectangle(b, rr);
+            }
+
+            // Fill with gradient
+            int filled = Math.Max(1, (int)(pct / 100.0 * bw));
             if (filled > 0)
             {
-                using (var gb = new LinearGradientBrush(
-                    new Rectangle(x, barY, Math.Max(1,filled), barH),
-                    Color.FromArgb(200, barCol), barCol, LinearGradientMode.Horizontal))
-                    g.FillRectangle(gb, x, barY, filled, barH);
+                Color c1 = Color.FromArgb(180, barCol);
+                Color c2 = barCol;
+                using (var lb = new LinearGradientBrush(new Rectangle(x, by, filled, bh), c1, c2, 0f))
+                    g.FillRectangle(lb, x, by, filled, bh);
+
+                // Bright tip
+                using (var tb = new SolidBrush(Color.FromArgb(200, 255, 255, 255)))
+                    g.FillRectangle(tb, x + filled - 2, by, 2, bh);
             }
-            x += barW + 10;
+            x += bw + 10;
 
-            // Pct label
-            string pctStr = pct.ToString("0.0") + "%";
-            DrawText(g, pctStr, fMonoBd, BrightTxt, x, cy);
-            x += MeasureW(g, pctStr, fMonoBd) + 6;
-            string ctxLabel = "/ " + Fmt(_contextWindow) + " ctx";
-            DrawText(g, ctxLabel, fSmall, DimText, x, cy);
-            x += MeasureW(g, ctxLabel, fSmall) + 18;
+            // Pct
+            string ps = pct.ToString("0.0") + "%";
+            DrawStr(g, ps, _fBold, t.TextBright, x, cy);
+            x += StrW(g, ps, _fBold) + 6;
 
-            // Separator
-            DrawSep(g, x, H); x += 18;
+            string ctxL = "/ " + Fmt(_ctx) + " ctx";
+            DrawStr(g, ctxL, _fSm, t.TextDim, x, cy);
+            x += StrW(g, ctxL, _fSm) + 16;
 
-            // ── Metrics row ──
-            x = DrawMetric(g, fMonoBd, fSmall, x, cy, Fmt(total),              "used",  BrightTxt);
-            x += 4; DrawSep(g, x, H); x += 14;
-            x = DrawMetric(g, fMonoBd, fSmall, x, cy, Fmt(_state.InputTokens), "in",    DimText);
-            x += 4; DrawSep(g, x, H); x += 14;
-            x = DrawMetric(g, fMonoBd, fSmall, x, cy, Fmt(_state.OutputTokens),"out",   DimText);
-            x += 4; DrawSep(g, x, H); x += 14;
-            x = DrawMetric(g, fMonoBd, fSmall, x, cy, Fmt(_state.CacheRead),   "cache", DimText);
+            Sep(g, x, H, t); x += 16;
 
-            // ── Remaining (right-aligned) ──
-            string remStr = Fmt(remain) + " left";
-            int remW = MeasureW(g, remStr, fMonoBd) + 32;
-            DrawSep(g, W - remW - 8, H);
-            int rx = W - remW + 4;
-            DrawDot(g, rx, cy, barCol);
-            rx += 10;
-            DrawText(g, remStr, fMonoBd, barCol, rx, cy);
+            // ── Metrics ──────────────────────────────────────────────────
+            x = Metric(g, x, cy, Fmt(total),       "used",  t.TextBright, t);
+            Sep(g, x+2, H, t); x += 16;
+            x = Metric(g, x, cy, Fmt(_tok.Input),  "in",    t.TextMid, t);
+            Sep(g, x+2, H, t); x += 16;
+            x = Metric(g, x, cy, Fmt(_tok.Output), "out",   t.TextMid, t);
+            Sep(g, x+2, H, t); x += 16;
+            x = Metric(g, x, cy, Fmt(_tok.CacheRead),"cache", t.TextMid, t);
 
-            fMono.Dispose(); fMonoBd.Dispose(); fSmall.Dispose();
+            // ── Remaining (right side) ───────────────────────────────────
+            string remS  = Fmt(remain) + " left";
+            int    remW  = StrW(g, remS, _fBold) + StrW(g, " ●", _fBold) + 30;
+            int    rx    = W - remW;
+
+            Sep(g, rx, H, t); rx += 14;
+
+            // Dot
+            using (var b = new SolidBrush(Color.FromArgb(40, barCol)))
+                g.FillEllipse(b, rx - 1, cy - 5, 10, 10);
+            using (var b = new SolidBrush(barCol))
+                g.FillEllipse(b, rx + 1, cy - 3, 6, 6);
+            rx += 14;
+
+            DrawStr(g, remS, _fBold, barCol, rx, cy);
         }
 
-        // ── Draw helpers ─────────────────────────────────────────────────────
-        void DrawText(Graphics g, string s, Font f, Color c, int x, int cy)
+        // ── Draw helpers ──────────────────────────────────────────────────────
+        void DrawStr(Graphics g, string s, Font f, Color c, int x, int cy)
         {
             SizeF sz = g.MeasureString(s, f);
             using (var b = new SolidBrush(c))
-                g.DrawString(s, f, b, x, cy - sz.Height / 2);
+                g.DrawString(s, f, b, x, cy - sz.Height / 2f);
         }
 
-        int DrawMetric(Graphics g, Font fVal, Font fLbl, int x, int cy, string val, string lbl, Color vc)
+        int StrW(Graphics g, string s, Font f) { return (int)g.MeasureString(s, f).Width; }
+
+        void Sep(Graphics g, int x, int H, Theme t)
         {
-            SizeF sv = g.MeasureString(val, fVal);
-            SizeF sl = g.MeasureString(lbl, fLbl);
-            int colW = (int)Math.Max(sv.Width, sl.Width);
-            int mid  = x + colW / 2;
-
-            using (var bv = new SolidBrush(vc))
-                g.DrawString(val, fVal, bv, mid - sv.Width / 2, cy - sv.Height - 1);
-            using (var bl = new SolidBrush(DimText))
-                g.DrawString(lbl, fLbl, bl, mid - sl.Width / 2, cy + 1);
-
-            return x + colW + 12;
-        }
-
-        void DrawSep(Graphics g, int x, int H)
-        {
-            using (var p = new Pen(Color.FromArgb(18, 255, 255, 255)))
+            using (var p = new Pen(Color.FromArgb(t.IsDark ? 20 : 35, t.IsDark ? Color.White : Color.Black)))
                 g.DrawLine(p, x, 6, x, H - 6);
         }
 
-        void DrawDot(Graphics g, int x, int cy, Color c)
+        int Metric(Graphics g, int x, int cy, string val, string lbl, Color vc, Theme t)
         {
-            using (var b = new SolidBrush(Color.FromArgb(180, c)))
-                g.FillEllipse(b, x - 3, cy - 3, 6, 6);
-            // glow
-            using (var b2 = new SolidBrush(Color.FromArgb(40, c)))
-                g.FillEllipse(b2, x - 5, cy - 5, 10, 10);
-        }
+            int vw = StrW(g, val, _fBold);
+            int lw = StrW(g, lbl, _fSm);
+            int w  = Math.Max(vw, lw);
+            int mx = x + w / 2;
 
-        int MeasureW(Graphics g, string s, Font f)
-        {
-            return (int)g.MeasureString(s, f).Width;
-        }
+            SizeF vs = g.MeasureString(val, _fBold);
+            SizeF ls = g.MeasureString(lbl, _fSm);
 
-        bool FontInstalled(string name)
-        {
-            var fc = new System.Drawing.Text.InstalledFontCollection();
-            return fc.Families.Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            using (var b = new SolidBrush(vc))
+                g.DrawString(val, _fBold, b, mx - vs.Width / 2f, cy - vs.Height - 0.5f);
+            using (var b = new SolidBrush(_theme.TextDim))
+                g.DrawString(lbl, _fSm,  b, mx - ls.Width / 2f, cy + 1f);
+
+            return x + w + 14;
         }
 
         static string Fmt(long n)
@@ -422,28 +514,15 @@ namespace ClaudeStatusBar
             return n.ToString();
         }
 
-        void OnClick(object sender, MouseEventArgs e)
+        // ── Misc ──────────────────────────────────────────────────────────────
+        void OnMouseClick(object s, MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Right)
-                _tray.ContextMenu.Show(this, e.Location);
+                _tray.ContextMenuStrip.Show(this, e.Location);
         }
 
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_HIDE)
-                ToggleVisible();
-            base.WndProc(ref m);
-        }
-
-        protected override void OnFormClosed(FormClosedEventArgs e)
-        {
-            Win32.UnregisterHotKey(Handle, HOTKEY_HIDE);
-            _tray.Visible = false;
-            base.OnFormClosed(e);
-        }
-
-        // Don't steal focus
         protected override bool ShowWithoutActivation { get { return true; } }
+
         protected override CreateParams CreateParams
         {
             get
@@ -452,6 +531,13 @@ namespace ClaudeStatusBar
                 p.ExStyle |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
                 return p;
             }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _tray.Visible = false;
+            _fBold.Dispose(); _fReg.Dispose(); _fSm.Dispose();
+            base.OnFormClosed(e);
         }
     }
 }
